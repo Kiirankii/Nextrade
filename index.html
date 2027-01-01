@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NexTrade Funding — Prop Trading Simulator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
+    body { background: #0b0e14; color: #e2e8f0; min-height: 100vh; display: flex; flex-direction: column; }
+    header { background: #111622; border-bottom: 1px solid #1e293b; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .brand { font-size: 18px; font-weight: 700; color: #38bdf8; letter-spacing: 0.5px; }
+    .brand span { color: #f8fafc; font-weight: 400; font-size: 13px; margin-left: 8px; }
+    .status-badge { padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; }
+    .status-active { background: #064e3b; color: #34d399; border: 1px solid #059669; }
+    .status-breached { background: #7f1d1d; color: #fca5a5; border: 1px solid #dc2626; }
+    .status-passed { background: #1e3a8a; color: #93c5fd; border: 1px solid #3b82f6; }
+
+    .stats-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 12px 20px; background: #0f1420; border-bottom: 1px solid #1e293b; }
+    .stat-card { background: #161d2d; padding: 10px 14px; border-radius: 8px; border: 1px solid #263147; }
+    .stat-label { font-size: 11px; color: #94a3b8; text-transform: uppercase; }
+    .stat-value { font-size: 17px; font-weight: 700; margin-top: 3px; }
+    .green { color: #34d399; }
+    .red { color: #f87171; }
+    .yellow { color: #fbbf24; }
+
+    .main { display: grid; grid-template-columns: 1fr 310px; gap: 12px; padding: 12px 20px; flex: 1; }
+    @media (max-width: 850px) { .main { grid-template-columns: 1fr; } }
+
+    .panel { background: #111622; border: 1px solid #1e293b; border-radius: 10px; padding: 14px; display: flex; flex-direction: column; }
+    .symbol-bar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; align-items: center; }
+    .sym-btn { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; }
+    .sym-btn.active { background: #0284c7; color: #fff; border-color: #38bdf8; }
+    .price-pill { margin-left: auto; font-size: 18px; font-weight: 700; color: #f8fafc; font-variant-numeric: tabular-nums; }
+
+    canvas { width: 100%; height: 320px; background: #0b0f19; border-radius: 8px; border: 1px solid #1e293b; }
+
+    .ticket h3 { font-size: 14px; margin-bottom: 12px; color: #cbd5e1; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 4px; }
+    .field input { width: 100%; padding: 8px 10px; border-radius: 6px; border: 1px solid #334155; background: #0b0f19; color: #f8fafc; font-size: 14px; }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+    .btn-buy { background: #059669; color: #fff; border: none; padding: 12px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 14px; }
+    .btn-buy:hover { background: #047857; }
+    .btn-sell { background: #dc2626; color: #fff; border: none; padding: 12px; border-radius: 6px; font-weight: 700; cursor: pointer; font-size: 14px; }
+    .btn-sell:hover { background: #b91c1c; }
+    .btn-reset { background: #334155; color: #e2e8f0; border: none; padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; margin-top: 12px; width: 100%; }
+    .btn-reset:hover { background: #475569; }
+    button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .rules-box { margin-top: 14px; padding: 10px; background: #0f1420; border-radius: 8px; border: 1px solid #1e293b; font-size: 12px; line-height: 1.6; color: #94a3b8; }
+    .positions { margin: 0 20px 20px; background: #111622; border: 1px solid #1e293b; border-radius: 10px; padding: 14px; overflow-x: auto; }
+    .positions h3 { font-size: 14px; margin-bottom: 10px; color: #cbd5e1; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #1e293b; white-space: nowrap; }
+    th { color: #94a3b8; font-size: 11px; text-transform: uppercase; }
+    .btn-close { background: #475569; color: #fff; border: none; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; }
+    .btn-close:hover { background: #64748b; }
+    .empty { color: #64748b; font-size: 13px; padding: 10px 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">NexTrade Funding <span>$10,000 Evaluation Simulator</span></div>
+    <div id="statusBadge" class="status-badge status-active">Account Active</div>
+  </header>
+
+  <div class="stats-bar">
+    <div class="stat-card"><div class="stat-label">Balance</div><div id="balanceVal" class="stat-value">$10,000.00</div></div>
+    <div class="stat-card"><div class="stat-label">Live Equity</div><div id="equityVal" class="stat-value">$10,000.00</div></div>
+    <div class="stat-card"><div class="stat-label">Floating P&amp;L</div><div id="floatingVal" class="stat-value">$0.00</div></div>
+    <div class="stat-card"><div class="stat-label">Daily Loss Limit (5%)</div><div id="dailyLimitVal" class="stat-value yellow">$9,500.00</div></div>
+    <div class="stat-card"><div class="stat-label">Max Loss Limit (10%)</div><div id="maxLimitVal" class="stat-value red">$9,000.00</div></div>
+    <div class="stat-card"><div class="stat-label">Profit Target (8%)</div><div id="targetVal" class="stat-value green">$10,800.00</div></div>
+  </div>
+
+  <div class="main">
+    <div class="panel">
+      <div class="symbol-bar">
+        <button class="sym-btn active" onclick="switchSymbol('XAUUSD')">XAU/USD</button>
+        <button class="sym-btn" onclick="switchSymbol('EURUSD')">EUR/USD</button>
+        <button class="sym-btn" onclick="switchSymbol('GBPUSD')">GBP/USD</button>
+        <div id="livePrice" class="price-pill">2650.00</div>
+      </div>
+      <canvas id="chartCanvas" width="800" height="320"></canvas>
+    </div>
+
+    <div class="panel ticket">
+      <h3>Place Simulated Order</h3>
+      <div class="field">
+        <label>Lot Size (0.01 – 5.00)</label>
+        <input id="lotInput" type="number" min="0.01" max="5" step="0.01" value="0.10" />
+      </div>
+      <div class="field">
+        <label>Stop Loss (Optional price)</label>
+        <input id="slInput" type="number" step="any" placeholder="Leave blank for none" />
+      </div>
+      <div class="field">
+        <label>Take Profit (Optional price)</label>
+        <input id="tpInput" type="number" step="any" placeholder="Leave blank for none" />
+      </div>
+      <div class="btn-row">
+        <button id="buyBtn" class="btn-buy" onclick="placeOrder('BUY')">BUY</button>
+        <button id="sellBtn" class="btn-sell" onclick="placeOrder('SELL')">SELL</button>
+      </div>
+      <button class="btn-reset" onclick="resetAccount()">Reset $10,000 Challenge</button>
+
+      <div class="rules-box">
+        <strong>Prop Firm Rules:</strong><br/>
+        • Starting Balance: <strong>$10,000</strong><br/>
+        • Daily Loss Limit: <strong>5%</strong> ($9,500 equity)<br/>
+        • Max Loss Limit: <strong>10%</strong> ($9,000 equity)<br/>
+        • Profit Target: <strong>8%</strong> ($10,800 balance)<br/>
+        • Hitting loss limit auto-closes all trades &amp; locks account.
+      </div>
+    </div>
+  </div>
+
+  <div class="positions">
+    <h3>Open Positions</h3>
+    <div id="openPositionsWrap"></div>
+  </div>
+
+  <script>
+    const START_BAL = 10000;
+    const DAILY_LIMIT = 9500;
+    const MAX_LIMIT = 9000;
+    const TARGET_BAL = 10800;
+
+    const specs = {
+      XAUUSD: { price: 2650.00, step: 1.4, contract: 100, dec: 2, history: [] },
+      EURUSD: { price: 1.0850, step: 0.0004, contract: 100000, dec: 4, history: [] },
+      GBPUSD: { price: 1.2650, step: 0.0005, contract: 100000, dec: 4, history: [] }
+    };
+
+    Object.keys(specs).forEach(sym => {
+      let p = specs[sym].price;
+      for (let i = 0; i < 60; i++) {
+        const o = p;
+        const c = +(o + (Math.random() - 0.5) * specs[sym].step * 2).toFixed(specs[sym].dec);
+        const h = +(Math.max(o, c) + Math.random() * specs[sym].step).toFixed(specs[sym].dec);
+        const l = +(Math.min(o, c) - Math.random() * specs[sym].step).toFixed(specs[sym].dec);
+        specs[sym].history.push({ o, h, l, c });
+        p = c;
+      }
+      specs[sym].price = p;
+    });
+
+    let activeSymbol = 'XAUUSD';
+    let balance = START_BAL;
+    let status = 'ACTIVE';
+    let nextId = 1;
+    let positions = [];
+
+    function switchSymbol(sym) {
+      activeSymbol = sym;
+      document.querySelectorAll('.sym-btn').forEach(b => {
+        b.classList.toggle('active', b.textContent.replace('/', '') === sym);
+      });
+      render();
+    }
+
+    function calcPnL(pos) {
+      const cur = specs[pos.symbol].price;
+      const diff = pos.side === 'BUY' ? (cur - pos.open) : (pos.open - cur);
+      return diff * pos.lots * specs[pos.symbol].contract;
+    }
+
+    function placeOrder(side) {
+      if (status !== 'ACTIVE') return;
+      const lots = parseFloat(document.getElementById('lotInput').value);
+      if (isNaN(lots) || lots <= 0 || lots > 5) return alert('Enter lot size between 0.01 and 5.00');
+      const sl = parseFloat(document.getElementById('slInput').value) || null;
+      const tp = parseFloat(document.getElementById('tpInput').value) || null;
+
+      positions.push({
+        id: nextId++,
+        symbol: activeSymbol,
+        side,
+        lots,
+        open: specs[activeSymbol].price,
+        sl,
+        tp
+      });
+      render();
+    }
+
+    function closePosition(id) {
+      const idx = positions.findIndex(p => p.id === id);
+      if (idx === -1) return;
+      balance += calcPnL(positions[idx]);
+      positions.splice(idx, 1);
+      checkRules();
+      render();
+    }
+
+    function closeAllPositions() {
+      positions.forEach(p => { balance += calcPnL(p); });
+      positions = [];
+    }
+
+    function checkRules() {
+      if (status !== 'ACTIVE') return;
+      const floating = positions.reduce((s, p) => s + calcPnL(p), 0);
+      const equity = balance + floating;
+      if (equity <= DAILY_LIMIT || equity <= MAX_LIMIT) {
+        closeAllPositions();
+        status = 'BREACHED';
+      } else if (balance >= TARGET_BAL && positions.length === 0) {
+        status = 'PASSED';
+      }
+    }
+
+    function resetAccount() {
+      balance = START_BAL;
+      positions = [];
+      status = 'ACTIVE';
+      render();
+    }
+
+    function tick() {
+      Object.keys(specs).forEach(sym => {
+        const s = specs[sym];
+        const o = s.price;
+        const c = +(o + (Math.random() - 0.5) * s.step * 2).toFixed(s.dec);
+        const h = +(Math.max(o, c) + Math.random() * s.step * 0.8).toFixed(s.dec);
+        const l = +(Math.min(o, c) - Math.random() * s.step * 0.8).toFixed(s.dec);
+        s.price = c;
+        s.history.push({ o, h, l, c });
+        if (s.history.length > 60) s.history.shift();
+      });
+
+      for (let i = positions.length - 1; i >= 0; i--) {
+        const p = positions[i];
+        const cur = specs[p.symbol].price;
+        const hitSL = p.sl && ((p.side === 'BUY' && cur <= p.sl) || (p.side === 'SELL' && cur >= p.sl));
+        const hitTP = p.tp && ((p.side === 'BUY' && cur >= p.tp) || (p.side === 'SELL' && cur <= p.tp));
+        if (hitSL || hitTP) closePosition(p.id);
+      }
+
+      checkRules();
+      render();
+    }
+
+    function drawChart() {
+      const canvas = document.getElementById('chartCanvas');
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const data = specs[activeSymbol].history;
+      const highs = data.map(d => d.h);
+      const lows = data.map(d => d.l);
+      const maxP = Math.max(...highs);
+      const minP = Math.min(...lows);
+      const range = maxP - minP || 1;
+      const pad = 24;
+
+      const yPos = val => h - pad - ((val - minP) / range) * (h - pad * 2);
+
+      // Grid lines
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 4; i++) {
+        const y = pad + (i / 3) * (h - pad * 2);
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        const priceLabel = (maxP - (i / 3) * range).toFixed(specs[activeSymbol].dec);
+        ctx.fillStyle = '#64748b';
+        ctx.font = '11px sans-serif';
+        ctx.fillText(priceLabel, 6, y - 4);
+      }
+
+      // Candles
+      const stepW = (w - 60) / data.length;
+      data.forEach((d, i) => {
+        const x = 50 + i * stepW + stepW / 2;
+        const isUp = d.c >= d.o;
+        ctx.strokeStyle = isUp ? '#10b981' : '#ef4444';
+        ctx.fillStyle = isUp ? '#10b981' : '#ef4444';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(x, yPos(d.h));
+        ctx.lineTo(x, yPos(d.l));
+        ctx.stroke();
+
+        const top = Math.min(yPos(d.o), yPos(d.c));
+        const bodyH = Math.max(2, Math.abs(yPos(d.o) - yPos(d.c)));
+        ctx.fillRect(x - stepW * 0.3, top, stepW * 0.6, bodyH);
+      });
+    }
+
+    function render() {
+      const s = specs[activeSymbol];
+      document.getElementById('livePrice').textContent = s.price.toFixed(s.dec);
+      const floating = positions.reduce((sum, p) => sum + calcPnL(p), 0);
+      const equity = balance + floating;
+
+      document.getElementById('balanceVal').textContent = '$' + balance.toFixed(2);
+      document.getElementById('equityVal').textContent = '$' + equity.toFixed(2);
+      const fEl = document.getElementById('floatingVal');
+      fEl.textContent = (floating >= 0 ? '+$' : '-$') + Math.abs(floating).toFixed(2);
+      fEl.className = 'stat-value ' + (floating >= 0 ? 'green' : 'red');
+
+      const badge = document.getElementById('statusBadge');
+      badge.textContent = status === 'ACTIVE' ? 'Account Active' : status === 'BREACHED' ? 'Account Breached' : 'Challenge Passed!';
+      badge.className = 'status-badge status-' + status.toLowerCase();
+
+      document.getElementById('buyBtn').disabled = status !== 'ACTIVE';
+      document.getElementById('sellBtn').disabled = status !== 'ACTIVE';
+
+      const wrap = document.getElementById('openPositionsWrap');
+      if (positions.length === 0) {
+        wrap.innerHTML = '<div class="empty">No open positions. Click BUY or SELL to place a simulated trade.</div>';
+      } else {
+        let html = '<table><tr><th>Symbol</th><th>Side</th><th>Lots</th><th>Open</th><th>Current</th><th>P&amp;L</th><th>Action</th></tr>';
+        positions.forEach(p => {
+          const pnl = calcPnL(p);
+          const dec = specs[p.symbol].dec;
+          html += `<tr>
+            <td><strong>${p.symbol}</strong></td>
+            <td class="${p.side === 'BUY' ? 'green' : 'red'}">${p.side}</td>
+            <td>${p.lots.toFixed(2)}</td>
+            <td>${p.open.toFixed(dec)}</td>
+            <td>${specs[p.symbol].price.toFixed(dec)}</td>
+            <td class="${pnl >= 0 ? 'green' : 'red'}">${pnl >= 0 ? '+' : '-'}$${Math.abs(pnl).toFixed(2)}</td>
+            <td><button class="btn-close" onclick="closePosition(${p.id})">Close</button></td>
+          </tr>`;
+        });
+        html += '</table>';
+        wrap.innerHTML = html;
+      }
+
+      drawChart();
+    }
+
+    render();
+    setInterval(tick, 1000);
+  </script>
+</body>
+</html>
