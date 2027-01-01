@@ -8,11 +8,9 @@
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, sans-serif; }
     body { background: #070a0f; color: #e2e8f0; min-height: 100vh; }
 
-    /* Views */
     .view { display: none; min-height: 100vh; flex-direction: column; }
     .view.active { display: flex; }
 
-    /* Shared Nav */
     nav { background: #0d121d; border-bottom: 1px solid #1e293b; padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     .brand { font-size: 19px; font-weight: 800; color: #38bdf8; letter-spacing: 0.4px; cursor: pointer; }
     .brand span { color: #f8fafc; font-weight: 400; font-size: 13px; margin-left: 8px; }
@@ -53,6 +51,9 @@
     .status-active { background: #064e3b; color: #34d399; border: 1px solid #059669; }
     .status-breached { background: #7f1d1d; color: #fca5a5; border: 1px solid #dc2626; }
     .status-passed { background: #1e3a8a; color: #93c5fd; border: 1px solid #3b82f6; }
+
+    .feed-badge { padding: 4px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; background: #1e293b; color: #fbbf24; border: 1px solid #334155; }
+    .feed-badge.live { background: #064e3b; color: #34d399; border-color: #059669; }
 
     .stats-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 12px 20px; background: #0f1420; border-bottom: 1px solid #1e293b; }
     .stat-card { background: #161d2d; padding: 10px 14px; border-radius: 8px; border: 1px solid #263147; }
@@ -107,9 +108,9 @@
     </nav>
 
     <div class="hero">
-      <div class="pill">Free Beta Trading Simulator</div>
+      <div class="pill">Live Market Feed Beta</div>
       <h1>Trade Our Capital. <span>Keep Up to 90%</span> of Simulated Profits.</h1>
-      <p>Practice XAU/USD, EUR/USD, and GBP/USD inside our automated evaluation terminal with real-time drawdown tracking, Stop Loss / Take Profit execution, and instant breach detection.</p>
+      <p>Practice XAU/USD, EUR/USD, and GBP/USD inside our automated evaluation terminal with live market quotes, real-time drawdown tracking, Stop Loss / Take Profit execution, and instant breach detection.</p>
       <div class="hero-actions">
         <button class="cta-primary" onclick="startChallenge(10000)">Start Free $10K Evaluation</button>
       </div>
@@ -175,7 +176,8 @@
   <div id="terminalView" class="view">
     <nav>
       <div class="brand" onclick="showLanding()">NexTrade Funding <span id="accountTitle">$10,000 Evaluation</span></div>
-      <div style="display:flex; gap:10px; align-items:center;">
+      <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+        <div id="feedBadge" class="feed-badge">Connecting Feed...</div>
         <div id="statusBadge" class="status-badge status-active">Account Active</div>
         <button class="nav-btn secondary" onclick="showLanding()">Change Plan</button>
       </div>
@@ -196,7 +198,7 @@
           <button class="sym-btn active" onclick="switchSymbol('XAUUSD')">XAU/USD</button>
           <button class="sym-btn" onclick="switchSymbol('EURUSD')">EUR/USD</button>
           <button class="sym-btn" onclick="switchSymbol('GBPUSD')">GBP/USD</button>
-          <div id="livePrice" class="price-pill">2650.00</div>
+          <div id="livePrice" class="price-pill">--</div>
         </div>
         <canvas id="chartCanvas" width="800" height="320"></canvas>
       </div>
@@ -232,18 +234,22 @@
   </div>
 
   <script>
+    // STEP 1: Paste your free Twelve Data API key below (keep the single quotes)
+    const TWELVE_DATA_API_KEY = '522a18234fed4baeb1fdb94f7524a6f8';
+
     let START_BAL = 10000;
     let DAILY_LIMIT = 9500;
     let MAX_LIMIT = 9000;
     let TARGET_BAL = 10800;
 
     const specs = {
-      XAUUSD: { price: 2650.00, step: 1.4, contract: 100, dec: 2, history: [] },
-      EURUSD: { price: 1.0850, step: 0.0004, contract: 100000, dec: 4, history: [] },
-      GBPUSD: { price: 1.2650, step: 0.0005, contract: 100000, dec: 4, history: [] }
+      XAUUSD: { td: 'XAU/USD', price: 2650.00, step: 1.4, contract: 100, dec: 2, history: [] },
+      EURUSD: { td: 'EUR/USD', price: 1.0850, step: 0.0004, contract: 100000, dec: 4, history: [] },
+      GBPUSD: { td: 'GBP/USD', price: 1.2650, step: 0.0005, contract: 100000, dec: 4, history: [] }
     };
 
-    Object.keys(specs).forEach(sym => {
+    function seedFallbackHistory(sym) {
+      specs[sym].history = [];
       let p = specs[sym].price;
       for (let i = 0; i < 60; i++) {
         const o = p;
@@ -254,8 +260,11 @@
         p = c;
       }
       specs[sym].price = p;
-    });
+    }
 
+    Object.keys(specs).forEach(seedFallbackHistory);
+
+    let liveFeedActive = false;
     let activeSymbol = 'XAUUSD';
     let balance = START_BAL;
     let status = 'ACTIVE';
@@ -264,6 +273,74 @@
 
     function fmt(n) {
       return '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function setFeedBadge(text, isLive) {
+      const el = document.getElementById('feedBadge');
+      if (!el) return;
+      el.textContent = text;
+      el.className = isLive ? 'feed-badge live' : 'feed-badge';
+    }
+
+    // Load real 1-minute historical candles for the selected pair
+    async function loadLiveHistory(sym) {
+      if (!TWELVE_DATA_API_KEY || TWELVE_DATA_API_KEY === 'PASTE_YOUR_TWELVE_DATA_KEY_HERE') {
+        setFeedBadge('Demo Feed (Add API Key)', false);
+        return;
+      }
+      try {
+        const s = specs[sym];
+        const url = `https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(s.td)}&interval=1min&outputsize=60&apikey=${encodeURIComponent(TWELVE_DATA_API_KEY)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data && Array.isArray(data.values) && data.values.length > 0) {
+          s.history = data.values.slice().reverse().map(v => ({
+            o: parseFloat(v.open),
+            h: parseFloat(v.high),
+            l: parseFloat(v.low),
+            c: parseFloat(v.close)
+          }));
+          s.price = s.history[s.history.length - 1].c;
+          liveFeedActive = true;
+          setFeedBadge('LIVE: Twelve Data', true);
+          if (document.getElementById('terminalView').classList.contains('active')) render();
+        } else {
+          setFeedBadge('Demo Feed (API Limit/Closed)', false);
+        }
+      } catch (e) {
+        setFeedBadge('Demo Feed (Offline)', false);
+      }
+    }
+
+    // Poll real live price every 12 seconds (stays safely under free 8/min limit)
+    async function pollLivePrice() {
+      if (!TWELVE_DATA_API_KEY || TWELVE_DATA_API_KEY === 'PASTE_YOUR_TWELVE_DATA_KEY_HERE') return;
+      if (!document.getElementById('terminalView').classList.contains('active')) return;
+      try {
+        const s = specs[activeSymbol];
+        const url = `https://api.twelvedata.com/price?symbol=${encodeURIComponent(s.td)}&apikey=${encodeURIComponent(TWELVE_DATA_API_KEY)}`;
+        const res = await fetch(url);
+        const data = await res.json();
+        if (data && data.price) {
+          const newPrice = parseFloat(data.price);
+          const last = s.history[s.history.length - 1];
+          const o = last ? last.c : newPrice;
+          s.price = newPrice;
+          s.history.push({
+            o,
+            h: Math.max(o, newPrice),
+            l: Math.min(o, newPrice),
+            c: newPrice
+          });
+          if (s.history.length > 60) s.history.shift();
+          liveFeedActive = true;
+          setFeedBadge('LIVE: Twelve Data', true);
+          checkSLTPAndRules();
+          render();
+        }
+      } catch (e) {
+        // Keep last valid price without breaking terminal
+      }
     }
 
     function showLanding() {
@@ -288,195 +365,4 @@
         <strong>Prop Firm Rules:</strong><br/>
         • Starting Balance: <strong>${fmt(START_BAL)}</strong><br/>
         • Daily Loss Limit: <strong>5%</strong> (${fmt(DAILY_LIMIT)} equity)<br/>
-        • Max Loss Limit: <strong>10%</strong> (${fmt(MAX_LIMIT)} equity)<br/>
-        • Profit Target: <strong>8%</strong> (${fmt(TARGET_BAL)} balance)<br/>
-        • Hitting loss limit auto-closes all trades &amp; locks account.
-      `;
-
-      document.getElementById('landingView').classList.remove('active');
-      document.getElementById('terminalView').classList.add('active');
-      render();
-    }
-
-    function switchSymbol(sym) {
-      activeSymbol = sym;
-      document.querySelectorAll('.sym-btn').forEach(b => {
-        b.classList.toggle('active', b.textContent.replace('/', '') === sym);
-      });
-      render();
-    }
-
-    function calcPnL(pos) {
-      const cur = specs[pos.symbol].price;
-      const diff = pos.side === 'BUY' ? (cur - pos.open) : (pos.open - cur);
-      return diff * pos.lots * specs[pos.symbol].contract;
-    }
-
-    function placeOrder(side) {
-      if (status !== 'ACTIVE') return;
-      const lots = parseFloat(document.getElementById('lotInput').value);
-      if (isNaN(lots) || lots <= 0 || lots > 10) return alert('Enter lot size between 0.01 and 10.00');
-      const sl = parseFloat(document.getElementById('slInput').value) || null;
-      const tp = parseFloat(document.getElementById('tpInput').value) || null;
-
-      positions.push({
-        id: nextId++,
-        symbol: activeSymbol,
-        side,
-        lots,
-        open: specs[activeSymbol].price,
-        sl,
-        tp
-      });
-      render();
-    }
-
-    function closePosition(id) {
-      const idx = positions.findIndex(p => p.id === id);
-      if (idx === -1) return;
-      balance += calcPnL(positions[idx]);
-      positions.splice(idx, 1);
-      checkRules();
-      render();
-    }
-
-    function closeAllPositions() {
-      positions.forEach(p => { balance += calcPnL(p); });
-      positions = [];
-    }
-
-    function checkRules() {
-      if (status !== 'ACTIVE') return;
-      const floating = positions.reduce((s, p) => s + calcPnL(p), 0);
-      const equity = balance + floating;
-      if (equity <= DAILY_LIMIT || equity <= MAX_LIMIT) {
-        closeAllPositions();
-        status = 'BREACHED';
-      } else if (balance >= TARGET_BAL && positions.length === 0) {
-        status = 'PASSED';
-      }
-    }
-
-    function resetAccount() {
-      balance = START_BAL;
-      positions = [];
-      status = 'ACTIVE';
-      render();
-    }
-
-    function tick() {
-      Object.keys(specs).forEach(sym => {
-        const s = specs[sym];
-        const o = s.price;
-        const c = +(o + (Math.random() - 0.5) * s.step * 2).toFixed(s.dec);
-        const h = +(Math.max(o, c) + Math.random() * s.step * 0.8).toFixed(s.dec);
-        const l = +(Math.min(o, c) - Math.random() * s.step * 0.8).toFixed(s.dec);
-        s.price = c;
-        s.history.push({ o, h, l, c });
-        if (s.history.length > 60) s.history.shift();
-      });
-
-      for (let i = positions.length - 1; i >= 0; i--) {
-        const p = positions[i];
-        const cur = specs[p.symbol].price;
-        const hitSL = p.sl && ((p.side === 'BUY' && cur <= p.sl) || (p.side === 'SELL' && cur >= p.sl));
-        const hitTP = p.tp && ((p.side === 'BUY' && cur >= p.tp) || (p.side === 'SELL' && cur <= p.tp));
-        if (hitSL || hitTP) closePosition(p.id);
-      }
-
-      checkRules();
-      if (document.getElementById('terminalView').classList.contains('active')) render();
-    }
-
-    function drawChart() {
-      const canvas = document.getElementById('chartCanvas');
-      const ctx = canvas.getContext('2d');
-      const w = canvas.width, h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      const data = specs[activeSymbol].history;
-      const highs = data.map(d => d.h);
-      const lows = data.map(d => d.l);
-      const maxP = Math.max(...highs);
-      const minP = Math.min(...lows);
-      const range = maxP - minP || 1;
-      const pad = 24;
-      const yPos = val => h - pad - ((val - minP) / range) * (h - pad * 2);
-
-      ctx.strokeStyle = '#1e293b';
-      ctx.lineWidth = 1;
-      for (let i = 0; i < 4; i++) {
-        const y = pad + (i / 3) * (h - pad * 2);
-        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-        const priceLabel = (maxP - (i / 3) * range).toFixed(specs[activeSymbol].dec);
-        ctx.fillStyle = '#64748b';
-        ctx.font = '11px sans-serif';
-        ctx.fillText(priceLabel, 6, y - 4);
-      }
-
-      const stepW = (w - 60) / data.length;
-      data.forEach((d, i) => {
-        const x = 50 + i * stepW + stepW / 2;
-        const isUp = d.c >= d.o;
-        ctx.strokeStyle = isUp ? '#10b981' : '#ef4444';
-        ctx.fillStyle = isUp ? '#10b981' : '#ef4444';
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(x, yPos(d.h));
-        ctx.lineTo(x, yPos(d.l));
-        ctx.stroke();
-
-        const top = Math.min(yPos(d.o), yPos(d.c));
-        const bodyH = Math.max(2, Math.abs(yPos(d.o) - yPos(d.c)));
-        ctx.fillRect(x - stepW * 0.3, top, stepW * 0.6, bodyH);
-      });
-    }
-
-    function render() {
-      const s = specs[activeSymbol];
-      document.getElementById('livePrice').textContent = s.price.toFixed(s.dec);
-      const floating = positions.reduce((sum, p) => sum + calcPnL(p), 0);
-      const equity = balance + floating;
-
-      document.getElementById('balanceVal').textContent = fmt(balance);
-      document.getElementById('equityVal').textContent = fmt(equity);
-      const fEl = document.getElementById('floatingVal');
-      fEl.textContent = (floating >= 0 ? '+' : '-') + fmt(Math.abs(floating));
-      fEl.className = 'stat-value ' + (floating >= 0 ? 'green' : 'red');
-
-      const badge = document.getElementById('statusBadge');
-      badge.textContent = status === 'ACTIVE' ? 'Account Active' : status === 'BREACHED' ? 'Account Breached' : 'Challenge Passed!';
-      badge.className = 'status-badge status-' + status.toLowerCase();
-
-      document.getElementById('buyBtn').disabled = status !== 'ACTIVE';
-      document.getElementById('sellBtn').disabled = status !== 'ACTIVE';
-
-      const wrap = document.getElementById('openPositionsWrap');
-      if (positions.length === 0) {
-        wrap.innerHTML = '<div class="empty">No open positions. Click BUY or SELL to place a simulated trade.</div>';
-      } else {
-        let html = '<table><tr><th>Symbol</th><th>Side</th><th>Lots</th><th>Open</th><th>Current</th><th>P&amp;L</th><th>Action</th></tr>';
-        positions.forEach(p => {
-          const pnl = calcPnL(p);
-          const dec = specs[p.symbol].dec;
-          html += `<tr>
-            <td><strong>${p.symbol}</strong></td>
-            <td class="${p.side === 'BUY' ? 'green' : 'red'}">${p.side}</td>
-            <td>${p.lots.toFixed(2)}</td>
-            <td>${p.open.toFixed(dec)}</td>
-            <td>${specs[p.symbol].price.toFixed(dec)}</td>
-            <td class="${pnl >= 0 ? 'green' : 'red'}">${pnl >= 0 ? '+' : '-'}${fmt(Math.abs(pnl))}</td>
-            <td><button class="btn-close" onclick="closePosition(${p.id})">Close</button></td>
-          </tr>`;
-        });
-        html += '</table>';
-        wrap.innerHTML = html;
-      }
-
-      drawChart();
-    }
-
-    setInterval(tick, 1000);
-  </script>
-</body>
-</html>
+        • Max Loss Limit:
